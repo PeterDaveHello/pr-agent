@@ -176,7 +176,11 @@ for the authoritative default values.
   </tr>
   <tr>
     <td><b>num_max_findings</b></td>
-    <td>Maximum number of returned findings. Default is 6.</td>
+    <td>Overall finding limit for a review, and the default number requested per model call. Default is 6.</td>
+  </tr>
+  <tr>
+    <td><b>num_max_findings_per_call</b></td>
+    <td>Number of findings requested from each model call, including single-call reviews. Default is 0 (inherit <code>num_max_findings</code>); positive values cannot exceed the overall limit.</td>
   </tr>
   <tr>
     <td><b>inline_key_issues</b></td>
@@ -500,6 +504,21 @@ to `max_number_of_calls` chunks, each chunk is reviewed on its own, and the answ
 into a single review that says how many chunks it was built from. Files that do not fit even
 after chunking are still listed in the coverage footer. Every chunk is a separate model call,
 so a chunked review costs roughly `max_number_of_calls` times a normal one.
+
+For large PRs, you can keep the number of findings requested from each model call small while
+allowing more findings in the merged review. For example:
+
+```toml
+[pr_reviewer]
+enable_large_pr_chunking = true
+max_number_of_calls = 8
+num_max_findings = 24
+num_max_findings_per_call = 3
+```
+
+This requests up to three findings per call, including for a PR that fits in one call, while the
+merged review can report up to 24 distinct findings. The overall limit still applies, and reaching
+the per-call target prevents the review from treating potentially omitted earlier findings as fixed.
 
 While the chunks run, the temporary `Preparing review...` comment is rewritten in place with the
 number of chunks already analyzed, for example `Preparing review... analyzed 2 of 3 chunks`, plus

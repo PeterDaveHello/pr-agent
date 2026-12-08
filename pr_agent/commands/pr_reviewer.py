@@ -205,6 +205,20 @@ def _as_bool(value) -> bool:
     return _as_bool_setting(value)
 
 
+def _findings_per_call(total_limit):
+    """Keep the per-call request independent of the merged review's finding limit."""
+    value = get_settings().pr_reviewer.get("num_max_findings_per_call", 0)
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return total_limit
+    try:
+        requested = int(value)
+        if requested > 0:
+            return min(requested, int(total_limit))
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return total_limit
+
+
 def _review_failure_comment(error: Exception) -> str:
     """Build an optional deterministic failure explanation from an allowlist of safe messages."""
     if not _as_bool(get_settings().pr_reviewer.get("publish_error_details", False)):
@@ -422,7 +436,7 @@ class PRReviewer:
             "language": self.main_language,
             "diff": "",  # empty diff for initial calculation
             "num_pr_files": self.git_provider.get_num_of_files(),
-            "num_max_findings": get_settings().pr_reviewer.num_max_findings,
+            "num_max_findings": _findings_per_call(get_settings().pr_reviewer.num_max_findings),
             "require_score": get_settings().pr_reviewer.require_score_review,
             "require_tests": get_settings().pr_reviewer.require_tests_review,
             "require_estimate_effort_to_review": get_settings().pr_reviewer.require_estimate_effort_to_review,
@@ -1481,9 +1495,9 @@ class PRReviewer:
                 )
             return
         try:
-            max_findings = int(get_settings().pr_reviewer.num_max_findings)
+            max_findings_per_call = int(_findings_per_call(get_settings().pr_reviewer.num_max_findings))
         except (TypeError, ValueError):
-            max_findings = 0
+            max_findings_per_call = 0
         reported_issues = data["review"].get("key_issues_to_review")
         dropped_findings = (
             isinstance(reported_issues, list)
@@ -1506,7 +1520,7 @@ class PRReviewer:
             # neither is a finding suppressed by min_finding_confidence
             and not self.low_confidence_filtered_count
             and (
-                len(current_findings) < max_findings
+                len(current_findings) < max_findings_per_call
                 # a chunked review that reached the limit is complete unless a chunk stopped at it
                 if self.review_chunk_hit_limit is None
                 else not self.review_chunk_hit_limit
@@ -1955,7 +1969,8 @@ class PRReviewer:
             chunk_outputs, related_tickets=raw_vars.get("related_tickets"), max_findings=max_findings)
         self.review_all_issues = all_key_issues(chunk_outputs)
         self.review_chunk_hit_limit = (
-            None if max_findings is None else chunk_hit_findings_limit(chunk_outputs, max_findings))
+            None if max_findings is None
+            else chunk_hit_findings_limit(chunk_outputs, _findings_per_call(max_findings)))
         self.review_chunk_count = len(self._chunked_patches_diff_list)
         self.review_failed_chunk_count = self.review_chunk_count - len(chunk_results)
         self.remaining_files_list = self._chunked_remaining_files_list

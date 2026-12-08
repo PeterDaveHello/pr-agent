@@ -207,6 +207,7 @@ See [Review](../commands/review.md#configuration-options).
 | `min_finding_confidence` | 0 | Drop findings below this model-reported confidence (0-10); 0 keeps every finding and does not ask the model for one. |
 | `extra_instructions` | "" |  |
 | `num_max_findings` | 6 | maximum number of key issues /review reports (integer; default 6) |
+| `num_max_findings_per_call` | 0 | Findings requested per call (0 inherits num_max_findings; positive integers capped by it). See [Review](../commands/review.md#configuration-options). |
 | `final_update_message` | true |  |
 
 Azure DevOps also supplies verified PR-Agent inline key issues as dismissed when their status is `wontFix`

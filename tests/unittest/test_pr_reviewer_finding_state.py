@@ -688,9 +688,11 @@ def test_missing_findings_resolve_only_after_complete_successful_review(
     assert reviewer._review_state_result.state["last_run"]["complete"] is False
 
 
-def test_finding_limit_prevents_resolution_of_missing_active_findings(monkeypatch):
+@pytest.mark.parametrize(("total_limit", "per_call_limit"), [(3, 0), (24, 3)])
+def test_finding_limit_prevents_resolution_of_missing_active_findings(monkeypatch, total_limit, per_call_limit):
     settings = _settings(monkeypatch)
-    monkeypatch.setitem(settings.pr_reviewer, "num_max_findings", 3)
+    monkeypatch.setitem(settings.pr_reviewer, "num_max_findings", total_limit)
+    monkeypatch.setitem(settings.pr_reviewer, "num_max_findings_per_call", per_call_limit)
     previous_findings = [
         {"body": f"previous {label}", "path": f"{label}.py", "line_start": 2, "line_end": 2}
         for label in ("a", "b", "c")
@@ -703,10 +705,12 @@ def test_finding_limit_prevents_resolution_of_missing_active_findings(monkeypatc
         None,
         previous_findings,
         allow_resolution=True,
+        head_sha="head-1",
         timestamp="2026-01-01T00:00:00Z",
     ).state
     header = f"{PRReviewHeader.REGULAR.value} 🔍"
     provider = MagicMock()
+    provider.last_commit_id = "head-2"
     provider.get_issue_comments.return_value = [
         SimpleNamespace(body=f"{header}\n\nold review\n\n{serialize_review_state(previous)}")
     ]
@@ -733,14 +737,15 @@ def _chunk_issue(chunk, n):
     return {"relevant_file": f"{chunk}_{n}.py", "issue_header": "bug", "issue_content": f"problem {chunk}_{n}"}
 
 
-def _chunked_reviewer_with_state(monkeypatch, chunk_sizes, previous=()):
+def _chunked_reviewer_with_state(monkeypatch, chunk_sizes, previous=(), *, total_limit=3, per_call_limit=0):
     """A reviewer holding the merged result of chunks that reported `chunk_sizes` findings each.
 
     `previous` lists `(chunk, n, state)` entries for the findings already in the persisted state;
     `old.py` is always there as an ACTIVE finding that no chunk reports again.
     """
     settings = _settings(monkeypatch)
-    monkeypatch.setitem(settings.pr_reviewer, "num_max_findings", 3)
+    monkeypatch.setitem(settings.pr_reviewer, "num_max_findings", total_limit)
+    monkeypatch.setitem(settings.pr_reviewer, "num_max_findings_per_call", per_call_limit)
     issues = [{"relevant_file": "old.py", "issue_header": "bug", "issue_content": "previous"}]
     issues += [_chunk_issue(chunk, n) for chunk, n, _ in previous]
     state = reconcile_review_findings(
@@ -794,6 +799,23 @@ def test_chunked_review_with_a_full_chunk_does_not_resolve(monkeypatch):
 
     assert reviewer._review_state_result.resolved_ids == ()
     assert reviewer._review_state_result.state["last_run"]["complete"] is False
+
+
+@pytest.mark.parametrize(("chunk_sizes", "total_limit", "per_call_limit", "published", "complete"), [
+    ((3, 3), 6, 3, 6, False),
+    ((2, 2), 6, 3, 4, True),
+    ((2, 2), 3, 2, 3, False),
+])
+def test_chunked_review_uses_per_call_limit_for_completeness(
+    monkeypatch, chunk_sizes, total_limit, per_call_limit, published, complete,
+):
+    reviewer = _chunked_reviewer_with_state(
+        monkeypatch, chunk_sizes, total_limit=total_limit, per_call_limit=per_call_limit,
+    )
+
+    assert len(reviewer.prediction_data["review"]["key_issues_to_review"]) == published
+    assert reviewer._review_state_result.state["last_run"]["complete"] is complete
+    assert _state_of(reviewer)["previous"] == ("RESOLVED" if complete else "ACTIVE")
 
 
 def test_findings_cut_by_the_merge_do_not_block_resolution(monkeypatch):

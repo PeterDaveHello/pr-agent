@@ -419,6 +419,16 @@ def _render_review_prompt(variables, half="system"):
     return environment.from_string(getattr(get_settings().pr_review_prompt, half)).render(variables)
 
 
+@pytest.mark.parametrize(("per_call", "expected"), [(0, 24), ("3", 3), (30, 24), ("invalid", 24)])
+def test_review_prompt_requests_independent_finding_limit(monkeypatch, per_call, expected):
+    monkeypatch.setitem(get_settings().pr_reviewer, "num_max_findings", 24)
+    monkeypatch.setitem(get_settings().pr_reviewer, "num_max_findings_per_call", per_call)
+
+    system = _render_review_prompt(_build_reviewer(monkeypatch).vars)
+
+    assert f"A concise list (0-{expected} issues)" in system
+
+
 def test_prompt_schema_lists_fix_fields(monkeypatch):
     system = _render_review_prompt(_build_reviewer(monkeypatch).vars)
 
